@@ -194,6 +194,8 @@ func newCodeExecutorFromBackend(backend string) (CodeExecutor, string) {
 	switch normalizeCodeExecBackend(backend) {
 	case codeExecBackendKubernetes:
 		return &KubernetesJobCodeExecutor{}, codeExecBackendKubernetes
+	case codeExecBackendDocker:
+		return &DockerCodeExecutor{}, codeExecBackendDocker
 	case codeExecBackendInProcess:
 		return &InProcessCodeExecutor{}, codeExecBackendInProcess
 	default:
@@ -315,6 +317,8 @@ func populateCodeExecRequestResourceAudit(req *CodeExecutionRequest) error {
 		resourceAudit = codeExecLocalResourceAuditForRequest(*req)
 	case codeExecBackendKubernetes:
 		resourceAudit, err = codeExecKubernetesResourceAuditForRequest(*req)
+	case codeExecBackendDocker:
+		resourceAudit = codeExecDockerResourceAuditForRequest(*req)
 	}
 	if err != nil {
 		return err
@@ -454,6 +458,8 @@ func normalizeCodeExecBackend(backend string) string {
 	switch strings.ToLower(strings.TrimSpace(backend)) {
 	case "", "kubernetes", "k8s", jobField:
 		return codeExecBackendKubernetes
+	case "docker", "container", "containers":
+		return codeExecBackendDocker
 	case "in-process", "in_process", "inprocess", "local":
 		return codeExecBackendInProcess
 	default:

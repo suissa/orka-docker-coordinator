@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/sozercan/orka/internal/workerenv"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -354,6 +355,56 @@ func TestCodeExecTool_Execute_WorkDirCreation(t *testing.T) {
 	// Verify directory was created
 	if _, err := os.Stat(tmpDir); os.IsNotExist(err) {
 		t.Error("work directory was not created")
+	}
+}
+
+func TestCodeExecDockerBackendSelectionAndAudit(t *testing.T) {
+	t.Setenv(workerenv.CodeExecBackend, "docker")
+	t.Setenv(workerenv.CodeExecDockerCPUs, "0.5")
+	t.Setenv(workerenv.CodeExecDockerMemory, "256m")
+	t.Setenv(workerenv.CodeExecDockerPidsLimit, "64")
+
+	executor, backend := newCodeExecutorFromBackend(os.Getenv(workerenv.CodeExecBackend))
+	if backend != codeExecBackendDocker {
+		t.Fatalf("backend = %q, want %q", backend, codeExecBackendDocker)
+	}
+	if _, ok := executor.(*DockerCodeExecutor); !ok {
+		t.Fatalf("executor = %T, want *DockerCodeExecutor", executor)
+	}
+
+	req := CodeExecutionRequest{Backend: backend, Language: codeLanguagePython}
+	if err := populateCodeExecRequestResourceAudit(&req); err != nil {
+		t.Fatalf("populate audit: %v", err)
+	}
+	if got := req.ResourceAudit["cpus"]; got != "0.5" {
+		t.Fatalf("cpus audit = %q, want 0.5", got)
+	}
+	if got := req.ResourceAudit["memory"]; got != "256m" {
+		t.Fatalf("memory audit = %q, want 256m", got)
+	}
+	if got := req.ResourceAudit["pids_limit"]; got != "64" {
+		t.Fatalf("pids_limit audit = %q, want 64", got)
+	}
+}
+
+func TestCodeExecDockerRunArgsUsePlainDockerRun(t *testing.T) {
+	t.Setenv(workerenv.CodeExecDockerPythonImage, "python:test")
+	req := CodeExecutionRequest{Backend: codeExecBackendDocker, Language: codeLanguagePython}
+	args := codeExecDockerRunArgs(req, "/tmp/orka-code", []string{python3BinaryName, codeExecDockerCodeMountPath + "/code.py"})
+
+	joined := strings.Join(args, " ")
+	if args[0] != "run" {
+		t.Fatalf("first docker arg = %q, want run", args[0])
+	}
+	for _, forbidden := range []string{"swarm", "stack", "service"} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("docker args contain %q: %s", forbidden, joined)
+		}
+	}
+	for _, want := range []string{"--rm", "--network none", "--read-only", "--cap-drop ALL", "python:test"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("docker args missing %q: %s", want, joined)
+		}
 	}
 }
 
@@ -757,6 +808,15 @@ func TestCodeExecTool_BackendSelector(t *testing.T) {
 	}
 	if _, ok := tool.executor.(*InProcessCodeExecutor); !ok {
 		t.Fatalf("executor type = %T, want *InProcessCodeExecutor", tool.executor)
+	}
+
+	t.Setenv(codeExecBackendEnv, "docker")
+	tool = NewCodeExecTool()
+	if tool.backend != codeExecBackendDocker {
+		t.Fatalf("backend = %q, want %q", tool.backend, codeExecBackendDocker)
+	}
+	if _, ok := tool.executor.(*DockerCodeExecutor); !ok {
+		t.Fatalf("executor type = %T, want *DockerCodeExecutor", tool.executor)
 	}
 
 	t.Setenv(codeExecBackendEnv, "unsupported-test-backend")
