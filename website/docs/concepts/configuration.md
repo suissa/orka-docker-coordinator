@@ -809,6 +809,31 @@ See [charts/orka/values.yaml](https://github.com/sozercan/orka/blob/main/charts/
 | `--enable-http2` | `false` | Enable HTTP/2 for metrics and webhook servers |
 | `--enable-tracing` | `false` | Enable OpenTelemetry distributed tracing (requires `OTEL_EXPORTER_OTLP_ENDPOINT`) |
 
+## Code Execution Backend
+
+The `code_exec` tool supports three worker-side backends selected with `ORKA_CODE_EXEC_BACKEND`:
+
+| Value | Runtime | Notes |
+|-------|---------|-------|
+| `kubernetes` / `k8s` | Kubernetes Job | Default behavior. Creates a short-lived Job/Pod for each execution. |
+| `docker` | Plain Docker container | Runs `docker run --rm` directly from the worker host. It does not use Docker Swarm, `docker stack`, Compose, or Kubernetes Jobs for the inner code execution sandbox. |
+| `in-process` / `local` | Worker process | Runs on the worker filesystem with local process limits. Use only for trusted environments. |
+
+Docker backend configuration is read by the worker process, including provider- and tenant-scoped variants supported by other `code_exec` settings:
+
+| Env var | Default | Description |
+|---------|---------|-------------|
+| `ORKA_CODE_EXEC_DOCKER_IMAGE` | empty | Override image for every supported language. |
+| `ORKA_CODE_EXEC_DOCKER_PYTHON_IMAGE` | `python:3.12-alpine` | Image for `python` / `python3` executions. |
+| `ORKA_CODE_EXEC_DOCKER_NODE_IMAGE` | `node:22-alpine` | Image for `javascript` / `node` executions. |
+| `ORKA_CODE_EXEC_DOCKER_BASH_IMAGE` | `bash:5.2-alpine` | Image for `bash` / `sh` executions. |
+| `ORKA_CODE_EXEC_DOCKER_CPUS` | `1` | Value passed to `docker run --cpus`. |
+| `ORKA_CODE_EXEC_DOCKER_MEMORY` | `512m` | Value passed to `docker run --memory`. |
+| `ORKA_CODE_EXEC_DOCKER_PIDS_LIMIT` | `128` | Value passed to `docker run --pids-limit`. |
+
+The Docker backend also sets `--network none`, `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges`, and a temporary `/tmp` tmpfs for each execution. Workers that use this backend must be able to invoke the Docker CLI against a Docker daemon.
+
+
 ### Agent Sandbox Controller Settings
 
 Agent sandbox settings are disabled by default. When enabled, the controller validates `Task.spec.execution.workspace`, resolves/defaults the effective `SandboxTemplate` and workspace settings, injects the resolved settings into agent worker Jobs, and the worker wrapper owns upstream sandbox claim, execution, and cleanup. Settings can be supplied as flags, environment variables, or Helm values:
